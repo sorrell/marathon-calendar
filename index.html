@@ -49,6 +49,24 @@
   .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: #555; }
   .legend-swatch { width: 16px; height: 16px; border-radius: 3px; }
 
+  /* Tabs */
+  .tabs { display: flex; gap: 0; max-width: 1500px; margin: 20px auto 0; padding: 0 20px; }
+  .tab { padding: 10px 28px; font-size: 0.95rem; font-weight: 600; cursor: pointer; border: none; background: #ddd; color: #666; border-radius: 8px 8px 0 0; transition: background 0.15s, color 0.15s; }
+  .tab.active { background: white; color: #1a1a2e; }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* Today view */
+  .today-view { max-width: 700px; margin: 0 auto; padding: 20px; }
+  .today-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  .today-nav-btn { border: none; background: #1a1a2e; color: white; width: 36px; height: 36px; border-radius: 50%; font-size: 1.1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.15s; flex-shrink: 0; }
+  .today-nav-btn:hover { background: #2d2d4e; }
+  .today-date { font-size: 1.3rem; font-weight: 700; color: #1a1a2e; }
+  .today-card { background: white; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); margin-bottom: 16px; overflow: hidden; }
+  .today-card-header { padding: 14px 20px; color: white; font-weight: 600; font-size: 1.1rem; }
+  .today-card-body { padding: 16px 20px; font-size: 0.95rem; line-height: 1.8; color: #333; white-space: pre-line; }
+  .today-empty { text-align: center; padding: 60px 20px; color: #999; font-size: 1.1rem; }
+
   @media (max-width: 768px) {
     .day-cell { min-height: 80px; }
     .workout { font-size: 0.6rem; }
@@ -68,18 +86,28 @@
   <div class="info" id="infoText"></div>
 </div>
 
-<div class="legend">
-  <div class="legend-item"><div class="legend-swatch cat-run"></div> Run</div>
-  <div class="legend-item"><div class="legend-swatch cat-longrun"></div> Long Run</div>
-  <div class="legend-item"><div class="legend-swatch cat-fartlek"></div> Fartlek / Speed</div>
-  <div class="legend-item"><div class="legend-swatch cat-cross"></div> Cross Training</div>
-  <div class="legend-item"><div class="legend-swatch cat-rest"></div> Rest Day</div>
-  <div class="legend-item"><div class="legend-swatch cat-other"></div> Other / Notes</div>
-  <div class="legend-item"><div class="legend-swatch cat-race"></div> Race</div>
-  <div class="legend-item"><div class="legend-swatch cat-qcrc"></div> QCRC</div>
+<div class="tabs">
+  <button class="tab active" data-tab="today" onclick="switchTab('today')">Today</button>
+  <button class="tab" data-tab="calendar" onclick="switchTab('calendar')">Calendar</button>
 </div>
 
-<div class="calendar" id="calendar"></div>
+<div class="tab-content active" id="tab-today">
+  <div class="today-view" id="todayView"></div>
+</div>
+
+<div class="tab-content" id="tab-calendar">
+  <div class="legend">
+    <div class="legend-item"><div class="legend-swatch cat-run"></div> Run</div>
+    <div class="legend-item"><div class="legend-swatch cat-longrun"></div> Long Run</div>
+    <div class="legend-item"><div class="legend-swatch cat-fartlek"></div> Fartlek / Speed</div>
+    <div class="legend-item"><div class="legend-swatch cat-cross"></div> Cross Training</div>
+    <div class="legend-item"><div class="legend-swatch cat-rest"></div> Rest Day</div>
+    <div class="legend-item"><div class="legend-swatch cat-other"></div> Other / Notes</div>
+    <div class="legend-item"><div class="legend-swatch cat-race"></div> Race</div>
+    <div class="legend-item"><div class="legend-swatch cat-qcrc"></div> QCRC</div>
+  </div>
+  <div class="calendar" id="calendar"></div>
+</div>
 
 <div class="tooltip-overlay" id="tooltipOverlay"></div>
 <div class="tooltip" id="tooltip">
@@ -484,10 +512,55 @@ function hideTooltip() {
 }
 
 document.getElementById('tooltipOverlay').addEventListener('click', hideTooltip);
-document.getElementById('startDate').addEventListener('change', renderCalendar);
+document.getElementById('startDate').addEventListener('change', () => { renderCalendar(); renderToday(); });
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  document.querySelectorAll('.tab-content').forEach(tc => tc.classList.toggle('active', tc.id === 'tab-' + tab));
+}
+
+let todayOffset = 0;
+
+function shiftDay(delta) {
+  todayOffset += delta;
+  renderToday();
+}
+
+function renderToday() {
+  buildLookup();
+  const viewDate = addDays(new Date(), todayOffset);
+  const key = dateKey(viewDate);
+  const workouts = currentLookup[key] || [];
+  const catColors = { run:'#8c8c8c', longrun:'#0511f1', rest:'#95d7e5', cross:'#db2e38', other:'#7f3db3', race:'#e6a800', fartlek:'#8c8c8c', qcrc:'#2e8b57' };
+
+  const isToday = todayOffset === 0;
+  const label = isToday ? `Today — ${formatDate(viewDate)}` : formatDate(viewDate);
+
+  let html = `<div class="today-nav">`;
+  html += `<button class="today-nav-btn" onclick="shiftDay(-1)" aria-label="Previous day">&#8249;</button>`;
+  html += `<div class="today-date">${label}</div>`;
+  html += `<button class="today-nav-btn" onclick="shiftDay(1)" aria-label="Next day">&#8250;</button>`;
+  html += `</div>`;
+
+  if (workouts.length === 0) {
+    html += '<div class="today-empty">No workout scheduled for this day.</div>';
+  } else {
+    workouts.forEach(w => {
+      const bg = catColors[w.cat] || '#8c8c8c';
+      const textColor = w.cat === 'rest' ? '#333' : 'white';
+      html += `<div class="today-card">`;
+      html += `<div class="today-card-header" style="background:${bg};color:${textColor}">${w.title}</div>`;
+      html += `<div class="today-card-body">${w.content}</div>`;
+      html += `</div>`;
+    });
+  }
+
+  document.getElementById('todayView').innerHTML = html;
+}
 
 // Initial render
 renderCalendar();
+renderToday();
 </script>
 </body>
 </html>
