@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marathon Training Calendar</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; color: #333; }
+  .header { background: #1a1a2e; color: white; padding: 20px 30px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .header h1 { font-size: 1.4rem; font-weight: 600; }
+  .header label { font-size: 0.9rem; opacity: 0.8; }
+  .header input[type="date"] { padding: 6px 12px; border-radius: 6px; border: 1px solid #555; background: #16213e; color: white; font-size: 0.9rem; cursor: pointer; }
+  .header .info { font-size: 0.8rem; opacity: 0.6; margin-left: auto; }
+  .week-label { font-size: 0.8rem; color: #888; font-weight: 600; min-width: 54px; text-align: center; padding-top: 10px; }
+  .calendar { max-width: 1500px; margin: 20px auto; padding: 0 20px; }
+  .day-headers { display: grid; grid-template-columns: 54px repeat(7, 1fr); gap: 3px; margin-bottom: 3px; }
+  .day-header { text-align: center; font-weight: 600; font-size: 0.85rem; color: #666; padding: 10px 0; text-transform: uppercase; }
+  .week-row { display: grid; grid-template-columns: 54px repeat(7, 1fr); gap: 3px; margin-bottom: 3px; }
+  .day-cell { background: white; min-height: 130px; padding: 6px; border-radius: 5px; overflow: hidden; position: relative; }
+  .day-cell.empty { background: #eee; opacity: 0.4; }
+  .day-cell.today { box-shadow: inset 0 0 0 2px #4361ee; }
+  .day-num { font-size: 0.85rem; color: #777; padding: 2px 4px; font-weight: 500; }
+  .workout { font-size: 0.8rem; padding: 4px 7px; margin: 2px 0; border-radius: 4px; color: white; cursor: pointer; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 0.15s; }
+  .workout:hover { opacity: 0.85; }
+  .workout .dur { font-weight: 600; }
+  .cat-run { background: #8c8c8c; }
+  .cat-longrun { background: #0511f1; }
+  .cat-rest { background: #95d7e5; color: #333; }
+  .cat-cross { background: #db2e38; }
+  .cat-other { background: #7f3db3; }
+  .cat-race { background: #e6a800; }
+  .cat-fartlek { background: #8c8c8c; }
+  .cat-qcrc { background: #2e8b57; }
+
+  /* Tooltip */
+  .tooltip-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; }
+  .tooltip-overlay.active { display: block; }
+  .tooltip { display: none; position: fixed; z-index: 1000; background: white; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); max-width: 420px; width: 90vw; }
+  .tooltip.active { display: block; }
+  .tooltip-header { padding: 12px 16px; border-radius: 8px 8px 0 0; color: white; font-weight: 600; font-size: 0.95rem; }
+  .tooltip-body { padding: 12px 16px; font-size: 0.85rem; line-height: 1.6; max-height: 350px; overflow-y: auto; }
+  .tooltip-body p { margin-bottom: 8px; }
+  .tooltip-date { font-size: 0.8rem; padding: 6px 16px; background: #f8f8f8; color: #666; border-top: 1px solid #eee; border-radius: 0 0 8px 8px; }
+
+  .month-separator { grid-column: 1 / -1; text-align: center; font-weight: 700; font-size: 1.15rem; padding: 18px 0 6px; color: #1a1a2e; }
+
+  .legend { display: flex; gap: 20px; flex-wrap: wrap; max-width: 1500px; margin: 12px auto; padding: 0 20px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: #555; }
+  .legend-swatch { width: 16px; height: 16px; border-radius: 3px; }
+
+  @media (max-width: 768px) {
+    .day-cell { min-height: 80px; }
+    .workout { font-size: 0.6rem; }
+    .week-label { min-width: 30px; font-size: 0.65rem; }
+    .week-row, .day-headers { grid-template-columns: 30px repeat(7, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Marathon Training Calendar</h1>
+  <div>
+    <label>Start Date:</label>
+    <input type="date" id="startDate" value="2025-12-22">
+  </div>
+  <div class="info" id="infoText"></div>
+</div>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-swatch cat-run"></div> Run</div>
+  <div class="legend-item"><div class="legend-swatch cat-longrun"></div> Long Run</div>
+  <div class="legend-item"><div class="legend-swatch cat-fartlek"></div> Fartlek / Speed</div>
+  <div class="legend-item"><div class="legend-swatch cat-cross"></div> Cross Training</div>
+  <div class="legend-item"><div class="legend-swatch cat-rest"></div> Rest Day</div>
+  <div class="legend-item"><div class="legend-swatch cat-other"></div> Other / Notes</div>
+  <div class="legend-item"><div class="legend-swatch cat-race"></div> Race</div>
+  <div class="legend-item"><div class="legend-swatch cat-qcrc"></div> QCRC</div>
+</div>
+
+<div class="calendar" id="calendar"></div>
+
+<div class="tooltip-overlay" id="tooltipOverlay"></div>
+<div class="tooltip" id="tooltip">
+  <div class="tooltip-header" id="tooltipHeader"></div>
+  <div class="tooltip-body" id="tooltipBody"></div>
+  <div class="tooltip-date" id="tooltipDate"></div>
+</div>
+
+<script>
+// Training data: each workout has a dayOffset from the original plan start (June 1, 2025 = day 0)
+// Workouts are deduplicated by ID and assigned proper dates
+const ORIGINAL_START = new Date(2025, 5, 1); // June 1, 2025
+
+const RAW_WORKOUTS = [
+  // === JUNE 2025 ===
+  {day:"2025-06-02",title:"EZ Run - 45",display:"Run: EZ Run - 45 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-03",title:"Progression Run - 30 Minutes",display:"Run: Progression Run - 30 Minutes (30:00)",cat:"run",content:"Warm-Up:\n\nBegin with an easy 5-10 minute jog (RPE 3).\nFollow with dynamic warm-up exercises.\n\nMain Workout:\n\nDivide your run into three equal parts.\nFirst Third: Run at a relaxed, comfortable pace (RPE 4).\nSecond Third: Gradually increase to your steady running pace (RPE 5-6).\nFinal Third: Run at a strong, comfortably hard pace, close to your half-marathon pace (RPE 7-8). This should feel challenging but controlled—not an all-out sprint.\nCool-Down:\n\nFinish with at least 5 minutes of easy walking or jogging."},
+  {day:"2025-06-04",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-06-04",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine. If needed, use these days for complete rest. Most importantly, choose activities that are enjoyable and motivating!"},
+  {day:"2025-06-04",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-05",title:"EZ Run - 45 Minutes",display:"Run: EZ Run - 45 Minutes (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-06",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-07",title:"Long Run - 6 Miles",display:"6 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-06-08",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-06-09",title:"2 Mile Time Trial",display:"Run: 2 Mile Time Trial (4 mi)",cat:"run",content:"2 Mile Time Trial\n\nPrepare as you would for a race: focus on good hydration, fueling, and mental preparation prior to the workout.\n\nWarm-up:\nStart with an easy 1-mile run (RPE 2-3), followed by dynamic warm-up exercises and 3–4 sets of 30-second strides/accelerations (RPE 5-6) to prepare your body for the harder effort.\n\nMain Workout:\n\nRun 2 miles at a hard, sustained effort (RPE 7-8).\n\nAfter the run, record important details: finish time, average heart rate, weather conditions, how you felt, and what you learned."},
+  {day:"2025-06-10",title:"Summer Running Clinic",display:"Other - Notes: Summer Running Clinic",cat:"other",content:"Covering topics such as:\n- Understanding your training plan\n- Summer running essentials (sunscreen, hydration, chapstick, sunglasses, apparel)\n- How to properly prepare for heat and humidity\n- Proper running shoes"},
+  {day:"2025-06-10",title:"Progression Run - 40 Minutes",display:"Run: Progression Run - 40 Minutes (40:00)",cat:"run",content:"Warm-Up:\n\nBegin with an easy 5-10 minute jog (RPE 3).\nFollow with dynamic warm-up exercises.\n\nMain Workout:\n\nDivide your run into three equal parts.\nFirst Third: Run at a relaxed, comfortable pace (RPE 4).\nSecond Third: Gradually increase to your steady running pace (RPE 5-6).\nFinal Third: Run at a strong, comfortably hard pace, close to your half-marathon pace (RPE 7-8). This should feel challenging but controlled—not an all-out sprint.\nCool-Down:\n\nFinish with at least 5 minutes of easy walking or jogging."},
+  {day:"2025-06-11",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-06-11",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine. If needed, use these days for complete rest. Most importantly, choose activities that are enjoyable and motivating!"},
+  {day:"2025-06-11",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-12",title:"Tempo Run - 6 Miles (3 @ Tempo)",display:"Run: Tempo Run - 6 Miles (3 @ Tempo) (6 mi)",cat:"run",content:"Warm-Up: Begin with 1.5 miles at an easy, conversational pace (RPE 2–3).\n\nTempo Segment: Run 3 miles at a 'comfortably hard' effort, comparable to an RPE of 6–7. This intensity should feel challenging but sustainable—you should be breathing deeply, able to speak only in short phrases, and maintaining good form. This effort typically aligns with your 10K race pace.\n\nCool-Down: Conclude with 1.5 miles at an easy pace (RPE 2–3).\n\nTips:\n• Use your recent time trial to estimate your tempo pace."},
+  {day:"2025-06-13",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-14",title:"Long Run - 7 Miles",display:"7 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-06-15",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-06-16",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-17",title:"200 Meter repeats",display:"Run: 200 Meter repeats (40:00)",cat:"run",content:"Warm-up:\nStart with 10–15 minutes of easy running (RPE 2-3), followed by dynamic stretching to activate your muscles.\n\nMain Workout:\n\nRun 3 sets of 4 × 200-meter repeats.\n\nRecovery: Jog or walk 200 meters between each repeat (RPE 2-3).\n\nRest: Take 4 minutes of full rest between sets.\n\nEffort: Each 200-meter repeat should be run at RPE 8-9, or approximately 15–20 seconds per mile faster than your current 10K pace.\n\nCool-down:\nFinish with 5–10 minutes of easy jogging (RPE 2-3), followed by light stretching."},
+  {day:"2025-06-18",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-06-18",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine. If needed, use these days for complete rest. Most importantly, choose activities that are enjoyable and motivating!"},
+  {day:"2025-06-18",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-19",title:"EZ Run - 50 Minutes",display:"Run: EZ Run - 50 Minutes (50:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-20",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-21",title:"Long Run - 8 Miles",display:"8 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-06-22",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-06-23",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-24",title:"8-12 x 1/4 Mile Repeats",display:"Run: 8-12 x 1/4 Mile Repeats (45:00)",cat:"run",content:"Warmup with EZ 10 minutes (RPE 2-3), followed by Dynamic Warmup exercises with a few strides.\n\nRepeat 8-12 repetitions of 1/4 mile at 10K effort (RPE 7-8), with a 2 minute standing recovery between each hard effort.\n\nCooldown with 10 minutes of easy jog (RPE 2) and stretching."},
+  {day:"2025-06-25",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-06-25",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine. If needed, use these days for complete rest. Most importantly, choose activities that are enjoyable and motivating!"},
+  {day:"2025-06-25",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-26",title:"Tempo Run - 6 Miles (3 @ Tempo)",display:"Run: Tempo Run - 6 Miles (3 @ Tempo) (6 mi)",cat:"run",content:"Warm-Up: Begin with 1.5 miles at an easy, conversational pace (RPE 2–3).\n\nTempo Segment: Run 3 miles at a 'comfortably hard' effort, comparable to an RPE of 6–7. This intensity should feel challenging but sustainable—you should be breathing deeply, able to speak only in short phrases, and maintaining good form. This effort typically aligns with your 10K race pace.\n\nCool-Down: Conclude with 1.5 miles at an easy pace (RPE 2–3).\n\nTips:\n• Use your recent time trial to estimate your tempo pace."},
+  {day:"2025-06-27",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-06-28",title:"Long Run - 6 Miles",display:"6 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-06-29",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-06-30",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+
+  // === JULY 2025 ===
+  {day:"2025-07-01",title:"One-On, One-Off (2x7) 4 min recovery",display:"Run: One-On, One-Off (2x7) 4 min recovery (42:00)",cat:"run",content:"Warmup with EZ 10 minutes, followed by Dynamic Warmup exercises.\n\nComplete 2 sets of 7, 1-minute intervals, alternating 1 minute 'on' 1 minute 'off' (11 minutes total per set). For the 'on' portion, you should be running between 5k and 10k race pace, and for the 'off' portion you should be at your easy run pace. Don't start off too fast or you'll regret it on the second set!\n\nTake a full 4 minutes of recovery jogging between the two sets."},
+  {day:"2025-07-02",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-07-02",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-07-02",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-03",title:"EZ Run - 45 Minutes + 6 Hills",display:"Run: EZ Run - 45 Minutes + 6 Hills (45:00)",cat:"run",content:"Main Workout:\n\nBegin with a continuous 45-minute run at an easy to moderate effort (RPE 3-4).\n\nMidway or after the 45 minutes, complete 6 × hill repeats:\n\nFind a hill that takes 90 seconds to 2 minutes to climb. No hill? Use a treadmill set to a 4–5% incline.\n\nRun uphill at a moderate to threshold effort (RPE 6-7), maintaining good posture, short strides, and relaxed arms.\n\nRun over the top of the hill before easing into a controlled downhill jog.\n\nRecover with slightly more time than your uphill effort."},
+  {day:"2025-07-04",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-05",title:"Long Run - 9 Miles",display:"9 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-07-06",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-07-07",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-08",title:"Fartlek Run 30 Min",display:"Run - Fartlek: Fartlek Run 30 Min (45:00)",cat:"fartlek",content:"Warmup:\nStart with an easy-paced (EZ) run for 10 minutes (RPE 2-3).\nFollow with a dynamic warmup routine to activate muscles.\nComplete 3-4 sets of 30-second strides or accelerations, gradually increasing speed with each stride (RPE 4-5).\n\nMain Workout: Fartlek (Speed Play):\nFor 30 minutes, maintain an easy pace (RPE 2-3) as the base.\nRandomly insert short timed intervals (30 seconds to 3 minutes) at Threshold Pace or slightly faster, aiming for a comfortably hard to hard effort (RPE 6-8).\n\nVary the duration and intensity of each interval."},
+  {day:"2025-07-09",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-07-09",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-07-09",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-10",title:"Tempo Run - 6 Miles (3 @ Tempo)",display:"Run: Tempo Run - 6 Miles (3 @ Tempo) (6 mi)",cat:"run",content:"Warm-Up: Begin with 1.5 miles at an easy, conversational pace (RPE 2–3).\n\nTempo Segment: Run 3 miles at a 'comfortably hard' effort, comparable to an RPE of 6–7.\n\nCool-Down: Conclude with 1.5 miles at an easy pace (RPE 2–3)."},
+  {day:"2025-07-11",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-12",title:"Long Run - 10 Miles",display:"10 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-07-13",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-07-14",title:"EZ Run - 5-6 Miles",display:"Run: EZ Run - 5-6 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-15",title:"Perfect Pace Repeats 6-8",display:"Run - Track Workout: Perfect Pace Repeats 6-8 (1:00:00)",cat:"run",content:"Warm-Up:\nStart with 10 minutes of easy running (RPE 2–3), followed by dynamic warm-up drills.\n\nMain Set:\n\nUse a ½-mile loop for this workout.\n\nRun your first ½-mile loop at a steady, controlled effort (RPE 6-7). This is your benchmark pace.\n\nRepeat the same ½-mile loop 6 to 8 times, trying to match your original time on each repeat.\n\nFocus on smooth effort, even pacing, and relaxed form — avoid the urge to speed up or slow down.\n\nRecovery Between Repeats: Take 2-3 minutes of easy jogging."},
+  {day:"2025-07-16",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-07-16",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-07-16",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-17",title:"Hill Run - 50 Minutes + 8 Hills",display:"Run: Hill Run - 50 Minutes + 8 Hills (50:00)",cat:"run",content:"Main Workout:\n\nBegin with a continuous 50-minute run at an easy to moderate effort (RPE 3-4).\n\nMidway or after the 50 minutes, complete 8 × hill repeats:\n\nFind a hill that takes 90 seconds to 2 minutes to climb. No hill? Use a treadmill set to a 4–5% incline.\n\nRun uphill at a moderate to threshold effort (RPE 6-7), maintaining good posture, short strides, and relaxed arms.\n\nRun over the top of the hill before easing into a controlled downhill jog.\n\nRecover with slightly more time than your uphill effort."},
+  {day:"2025-07-18",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-19",title:"Long Run - 11 Miles",display:"11 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-07-20",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-07-21",title:"EZ Run - 5-6 Miles",display:"Run: EZ Run - 5-6 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-22",title:"Timed Ladder Run: 2, 3, 4, 5, 4, 3, 2",display:"Run: Timed Ladder Run: 2, 3, 4, 5, 4, 3, 2 (50:00)",cat:"run",content:"Warm-up:\nStart with 10 minutes of easy running (RPE 2-3), followed by dynamic warm-up exercises.\n\nMain Workout:\n\nRun each interval at a tempo/threshold effort (RPE 6-7), with a consistent 2-minute recovery jog (RPE 2-3) between efforts.\nFollow the ladder progression up and back down:\n\n2 minutes hard → 2 minutes recovery\n3 minutes hard → 2 minutes recovery\n4 minutes hard → 2 minutes recovery\n5 minutes hard → 2 minutes recovery\n4 minutes hard → 2 minutes recovery\n3 minutes hard → 2 minutes recovery\n2 minutes hard"},
+  {day:"2025-07-23",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-07-23",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-07-23",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-24",title:"Tempo Run - 6 Miles (3 @ Tempo)",display:"Run: Tempo Run - 6 Miles (3 @ Tempo) (6 mi)",cat:"run",content:"Warm-Up: Begin with 1.5 miles at an easy, conversational pace (RPE 2–3).\n\nTempo Segment: Run 3 miles at a 'comfortably hard' effort, comparable to an RPE of 6–7.\n\nCool-Down: Conclude with 1.5 miles at an easy pace (RPE 2–3)."},
+  {day:"2025-07-25",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-26",title:"Long Run - 8 Miles",display:"8 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-07-27",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-07-28",title:"EZ Run - 5-6 Miles",display:"Run: EZ Run - 5-6 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-29",title:"Acceleration Run 40 Min",display:"Run - Fartlek: Acceleration Run 40 Min (55:00)",cat:"fartlek",content:"Warmup:\nStart with an easy-paced (EZ) run for 10 minutes (RPE 2-3).\nFollow with a dynamic warmup routine to activate muscles.\nComplete 3-4 sets of 30-second strides or accelerations (RPE 4-5).\n\nMain Workout: Acceleration Run\nFor 30 minutes, the first minute of every five will be done at 10K pace or RPE 7-8, with the remaining four minutes at your Long Run pace or RPE 3-4.\n\nEvery 5-minute block includes:\n1 minute at 10K pace (RPE 7–8 – comfortably hard)\n4 minutes at Long Run pace (RPE 3-4)"},
+  {day:"2025-07-30",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-07-30",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-07-30",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-07-31",title:"Hill Run - 50 Minutes + 8-10 Hills",display:"Run: Hill Run - 50 Minutes + 8-10 Hills (50:00)",cat:"run",content:"Main Workout:\n\nBegin with a continuous 50-minute run at an easy to moderate effort (RPE 3-4).\n\nMidway or after the 50 minutes, complete 8-10 × hill repeats:\n\nFind a hill that takes 90 seconds to 2 minutes to climb. No hill? Use a treadmill set to a 4–5% incline.\n\nRun uphill at a moderate to threshold effort (RPE 6-7), maintaining good posture, short strides, and relaxed arms.\n\nRun over the top of the hill before easing into a controlled downhill jog.\n\nRecover with slightly more time than your uphill effort."},
+
+  // === AUGUST 2025 ===
+  {day:"2025-08-01",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-02",title:"Long Run - 12 Miles",display:"12 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-08-03",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-08-04",title:"EZ Run - 5-6 Miles",display:"Run: EZ Run - 5-6 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-05",title:"Two-On, One-Off (2x5) 4 min recovery",display:"Run: Two-On, One-Off (2x5) 4 min recovery (6 mi)",cat:"run",content:"Warm-up:\nStart with 10 minutes of easy running (RPE 2-3), followed by dynamic warm-up exercises.\n\nMain Workout:\n\nComplete 2 sets of 5 × 2-minute intervals, alternating:\n\n2 minutes 'on' at 5K–10K pace (RPE 8-9)\n1 minute 'off' at your easy run pace (RPE 3-4)\n\nEach set totals 14 minutes\n\nBetween the two sets, take 4 minutes of easy jogging recovery (RPE 2-3)"},
+  {day:"2025-08-06",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-08-06",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-08-06",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-07",title:"Tempo Run - 7 Miles (3 @ Tempo)",display:"Run: Tempo Run - 7 Miles (3 @ Tempo) (7 mi)",cat:"run",content:"First & last 2 miles are used as a warmup and cooldown. Total distance listed includes this warmup/cooldown distance. Run 3 miles at your 10K pace. Use your 5K time trial as a reference and your effort level should be 7 on a 1-10 scale."},
+  {day:"2025-08-08",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-09",title:"Long Run - 14 Miles",display:"14 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-08-10",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-08-11",title:"EZ Run - 6-7 Miles",display:"Run: EZ Run - 6-7 Miles (7 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-12",title:"Tempo Run - 5 Miles",display:"Run: Tempo Run - 5 Miles (5 mi)",cat:"run",content:"Warm-up:\nBegin with 1 mile of easy running (RPE 2-3).\n\nMain Workout:\nRun 3 miles at your 10K pace (RPE 7).\n\nCool-down:\nFinish with 1 mile of easy jogging or walking (RPE 2-3)."},
+  {day:"2025-08-13",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-08-13",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-08-13",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-14",title:"Hill Run - 50 Minutes + 8-10 Hills",display:"Run: Hill Run - 50 Minutes + 8-10 Hills (50:00)",cat:"run",content:"Main Workout:\n\nBegin with a continuous 50-minute run at an easy to moderate effort (RPE 3-4).\n\nMidway or after the 50 minutes, complete 8-10 × hill repeats.\n\nFind a hill that takes 90 seconds to 2 minutes to climb.\n\nRun uphill at a moderate to threshold effort (RPE 6-7).\n\nRecover with slightly more time than your uphill effort."},
+  {day:"2025-08-15",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-16",title:"Long Run - 16 Miles",display:"16 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-08-17",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-08-18",title:"EZ Run - 6-7 Miles",display:"Run: EZ Run - 6-7 Miles (7 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-19",title:"Distance Ladder Run: 400, 800, 1600, 800, 400",display:"Run: Distance Ladder Run (6 mi)",cat:"run",content:"Warm-up:\nStart with 10 minutes of easy running (RPE 2-3).\n\nMain Workout:\n\nComplete the following ladder set at Tempo/Threshold pace (RPE 6-7):\n\n400 meters hard → 2 minutes recovery (RPE 2-3)\n800 meters hard → 2 minutes recovery\n1600 meters hard → 2 minutes recovery\n800 meters hard → 2 minutes recovery\n400 meters hard → 2 minutes recovery\n\nMaintain a steady effort during each interval — your pace should feel comfortably hard, just under race effort."},
+  {day:"2025-08-20",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-08-20",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-21",title:"Tempo Run - 8 Miles (4 @ Tempo)",display:"Run: Tempo Run - 8 Miles (4 @ Tempo) (8 mi)",cat:"run",content:"First & last 2 miles are used as a warmup and cooldown. Total distance listed includes this warmup/cooldown distance. Run 4 miles at your 10K pace. Use your 5K time trial as a reference and your effort level should be 7 on a 1-10 scale."},
+  {day:"2025-08-22",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-23",title:"Long Run - 10 Miles",display:"10 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-08-24",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-08-25",title:"EZ Run - 6-7 Miles",display:"Run: EZ Run - 6-7 Miles (7 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-26",title:"Perfect Pace Repeats 6-8",display:"Run - Track Workout: Perfect Pace Repeats 6-8 (1:00:00)",cat:"run",content:"Warm-Up:\nStart with 10 minutes of easy running (RPE 2–3), followed by dynamic warm-up drills.\n\nMain Set:\n\nUse a ½-mile loop for this workout.\n\nRun your first ½-mile loop at a steady, controlled effort (RPE 6-7). This is your benchmark pace.\n\nRepeat the same ½-mile loop 6 to 8 times, trying to match your original time on each repeat.\n\nRecovery Between Repeats: Take 2-3 minutes of easy jogging."},
+  {day:"2025-08-27",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-08-27",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-08-27",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-28",title:"Hill Run - 50 Minutes + 8-10 Hills",display:"Run: Hill Run - 50 Minutes + 8-10 Hills (50:00)",cat:"run",content:"Main Workout:\n\nBegin with a continuous 50-minute run at an easy to moderate effort (RPE 3-4).\n\nMidway or after the 50 minutes, complete 8-10 × hill repeats.\n\nFind a hill that takes 90 seconds to 2 minutes to climb.\n\nRun uphill at a moderate to threshold effort (RPE 6-7).\n\nRecover with slightly more time than your uphill effort."},
+  {day:"2025-08-29",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-08-30",title:"Long Run - 17 Miles",display:"17 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-08-31",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+
+  // === SEPTEMBER 2025 ===
+  {day:"2025-09-01",title:"EZ Run - 5-7 Miles",display:"Run: EZ Run - 5-7 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-02",title:"5-6 by 1/2 mile on with 1/4 off",display:"Run: 5-6 by 1/2 mile on with 1/4 off (6 mi)",cat:"run",content:"Warm-up:\nStart with 10–15 minutes of easy running (RPE 2-3), followed by dynamic drills and 3–4 sets of 30-second strides.\n\nMain Workout:\n\nRepeat 5–6 times:\nRun ½ mile at Tempo/Threshold pace (RPE 6-7).\nImmediately follow with ¼ mile at Easy Long Run pace (RPE 3-4).\n\nNo standing rest between intervals — the recovery jog keeps you moving while lowering intensity.\n\nCool-down:\nFinish with at least 10 minutes of easy jogging or walking."},
+  {day:"2025-09-03",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-09-03",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-09-03",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-04",title:"Tempo Run - 8 Miles (4 @ Tempo)",display:"Run: Tempo Run - 8 Miles (4 @ Tempo) (8 mi)",cat:"run",content:"Warm-up:\nBegin with 2 miles of easy running (RPE 2-3).\n\nMain Workout:\nRun 4 miles at your 10K pace (RPE 7).\n\nCool-down:\nFinish with 2 miles of easy jogging or walking (RPE 2-3)."},
+  {day:"2025-09-05",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-06",title:"Long Run - 18 Miles",display:"18 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-09-07",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-09-08",title:"EZ Run - 5-7 Miles",display:"Run: EZ Run - 5-7 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-09",title:"Tempo Run - 5 Miles (2 @ Tempo)",display:"Run: Tempo Run - 5 Miles (2 @ Tempo) (5 mi)",cat:"run",content:"First & last 1.5 miles are used as a warmup and cooldown. Total distance listed includes this warmup/cooldown distance. Run 2 miles at your 10K pace. Use your 5K time trial as a reference and your effort level should be 7 on a 1-10 scale."},
+  {day:"2025-09-10",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-09-10",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-09-10",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-11",title:"Hill Run - 50 Minutes + 8-10 Hills",display:"Run: Hill Run - 50 Minutes + 8-10 Hills (50:00)",cat:"run",content:"Warmup with EZ 10-15 minutes, followed by Dynamic Warmup exercises and 3-4 sets of 30 sec. strides/accelerations.\n\nFind a hill that takes you 90 seconds to 2 minutes to complete. If you don't have access to hills, use the incline on your treadmill, set to 4-5.\n\nConcentrate on proper form as you run up the hill at a moderate to threshold pace. Continue all the way over the top of the hill, then relax and take controlled, quick strides as you run down."},
+  {day:"2025-09-12",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-13",title:"Long Run - 12 Miles",display:"12 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-09-14",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-09-15",title:"EZ Run - 5-7 Miles",display:"Run: EZ Run - 5-7 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-16",title:"Mile Repeats + 200m repeats",display:"Run: Mile Repeats + 200m repeats (6 mi)",cat:"run",content:"Warm-up:\nStart with 1 mile of easy running (RPE 2-3), followed by dynamic warm-up exercises and 3–4 sets of 30-second strides.\n\nMain Workout:\nRepeat the prescribed number of 1-mile intervals at a hard effort (RPE 7-8).\nAim for your 10K to half marathon race pace.\nRecover with 3–5 minutes of easy walking or jogging between each mile repeat.\n\nAfter completing the mile repeats, move into the prescribed number of 200m repeats."},
+  {day:"2025-09-17",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-09-17",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-09-17",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-18",title:"Tempo Run - 8 Miles (4 @ Tempo)",display:"Run: Tempo Run - 8 Miles (4 @ Tempo) (8 mi)",cat:"run",content:"Warm-up:\nBegin with 2 miles of easy running (RPE 2-3).\n\nMain Workout:\nRun 4 miles at your 10K pace (RPE 7).\n\nCool-down:\nFinish with 2 miles of easy jogging or walking (RPE 2-3)."},
+  {day:"2025-09-19",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-20",title:"Long Run - 20 Miles",display:"20 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-09-21",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-09-22",title:"EZ Run - 5-6 Miles",display:"Run: EZ Run - 5-6 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-23",title:"5-7 x 1/2 Mile Repeats",display:"Run: 5-7 x 1/2 Mile Repeats (5 mi)",cat:"run",content:"Warm-up: Start with an easy 1-mile run (RPE 2-3), followed by dynamic warm-up exercises.\n\nMain Workout:\nRepeat 5-7 intervals of 1/2-mile at a hard effort (RPE 7-8)\nRecovery: Take up to 3-4 minutes of easy jogging or walking (RPE 2-3) between each hard effort.\n\nCool-down: Finish with at least 1/2 mile of easy jogging or walking."},
+  {day:"2025-09-24",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-09-24",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-09-24",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-25",title:"Hill Run - 50 Minutes + 8-10 Hills",display:"Run: Hill Run - 50 Minutes + 8-10 Hills (50:00)",cat:"run",content:"Main Workout:\n\nBegin with a continuous 50-minute run at an easy to moderate effort (RPE 3-4).\n\nMidway or after the 50 minutes, complete 8-10 × hill repeats.\n\nFind a hill that takes 90 seconds to 2 minutes to climb.\n\nRun uphill at a moderate to threshold effort (RPE 6-7).\n\nRecover with slightly more time than your uphill effort."},
+  {day:"2025-09-26",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-27",title:"Long Run - 10 Miles",display:"10 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-09-28",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-09-29",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-09-30",title:"'Negotiated' Fartlek Run 40 Min Group Run",display:"Run - Fartlek: Fartlek Run 40 Min Group Run (40:00)",cat:"fartlek",content:"Warmup:\nStart with an easy-paced (EZ) run for 10-15 minutes (RPE 2-3).\nFollow with a dynamic warmup routine to activate muscles.\nComplete 3-4 sets of 30-second strides (RPE 4-5).\n\nMain Workout: Fartlek (Speed Play):\nFor 40 minutes, maintain an easy pace (RPE 2-3) as the base.\nRandomly insert short timed intervals (30 seconds to 3 minutes) at Threshold Pace or slightly faster, aiming for a comfortably hard to hard effort (RPE 6-8).\nVary the duration and intensity of each interval."},
+
+  // === OCTOBER 2025 ===
+  {day:"2025-10-01",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-10-01",title:"Cross Training 45-60 Minutes",display:"Cross Training: Cross Training 45-60 Minutes (45:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-10-01",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (5 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-10-02",title:"Tempo Run - 7 Miles (3 @ Tempo)",display:"Run: Tempo Run - 7 Miles (3 @ Tempo) (7 mi)",cat:"run",content:"Warm-up:\nBegin with 2 miles of easy running (RPE 2-3).\n\nMain Workout:\nRun 3 miles at your 10K pace (RPE 7).\n\nCool-down:\nFinish with 2 miles of easy jogging or walking (RPE 2-3)."},
+  {day:"2025-10-03",title:"EZ Run - 45-60",display:"Run: EZ Run - 45-60 (45:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-10-04",title:"Long Run - 8 Miles",display:"8 mi",cat:"longrun",content:"Endurance Run for Base Maintenance or Mileage Building\n\nWorkout: Complete a long, steady run at an easy, comfortable pace (RPE 3-4) that you can sustain over an extended period, ideally over an hour. The pace should allow you to hold a conversation easily throughout the workout."},
+  {day:"2025-10-05",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-10-06",title:"EZ Run - 4-5 Miles",display:"Run: EZ Run - 4-5 Miles (4 mi)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5-10 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-10-07",title:"Negative Split Run - 50 Min",display:"Run: Negative Split Run - 50 Min (50:00)",cat:"run",content:"This workout does not include the warm-up and cool-down in the overall time.\n\nWarm-up: 5-10 minutes at an easy pace (RPE 2-3) to prepare your body.\n\nMain Workout 35-40 minutes:\n\nFirst Half: Run at a comfortable, easy pace (RPE 3-4).\nSecond Half: Gradually increase your speed to just below threshold pace (RPE 6-7), aiming to complete this half 2-4 minutes faster than the first.\n\nCool-down: 5 minutes at an easy pace (RPE 2-3) to aid recovery."},
+  {day:"2025-10-08",title:"Running or Cross Training Day",display:"Other - Notes: Running or Cross Training Day",cat:"other",content:"This is a day for you to choose to either cross train or go out for a run."},
+  {day:"2025-10-08",title:"Cross Training 30-45 min",display:"Cross Training: Cross Training 30-45 min (30:00)",cat:"cross",content:"Take a break from running to maintain balance and build overall strength, helping you stay injury-free. Engage in activities like swimming, biking, yoga, strength training, or using fitness equipment such as elliptical trainers or rowing machines. Aim for an easy to moderate intensity (RPE 2-5) to complement your fitness routine."},
+  {day:"2025-10-09",title:"EZ Run - 35",display:"Run: EZ Run - 35 (35:00)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and end with 5 minutes of a cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-10-10",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-10-11",title:"Shake Out Run - 20-30",display:"Run: Shake Out Run - 20-30 (20:00)",cat:"run",content:"Optional relaxed run to keep the body loose before race day—go easy and enjoy!"},
+  {day:"2025-10-12",title:"Marathon Day!",display:"Run - Marathon Pace: Marathon Day! (26.2 mi)",cat:"race",content:"Race\n\nGo out and enjoy your victory lap! And know this community is behind you every single stride."},
+  {day:"2025-10-13",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-10-14",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-10-15",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-10-16",title:"EZ Run - 30-45",display:"Run: EZ Run - 30-45 (37:30)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-10-17",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  {day:"2025-10-18",title:"EZ Run - 30-45",display:"Run: EZ Run - 30-45 (37:30)",cat:"run",content:"Effort Levels: \nWarm-Up/Cool-Down: RPE 1-2\nWorkout: RPE 3-4\n\nBegin and end with 5 minutes of warm-up and cool-down, which should be included in your overall workout distance.\n\nRun at an easy, comfortable, conversational pace."},
+  {day:"2025-10-19",title:"Rest/Stretch",display:"Rest Day: Rest/Stretch",cat:"rest",content:"This is a day to allow your body to rest and recover. Focus on good nutrition, hydration and make sure you get plenty of rest. This is the time your body is making itself stronger and more efficient!"},
+  // QCRC February 2026 - Wednesday midweek runs
+  {day:"2025-07-15",title:"QCRC Midweek Run",display:"QCRC: 4-5-6 mi (Wed)",cat:"qcrc",content:"QCRC West Side Group\n6:30 PM\nQCR White Oak\nAll Paces Welcome\n4-5-6 miles"},
+  {day:"2025-07-22",title:"QCRC Midweek Run",display:"QCRC: 4-5-6 mi (Wed)",cat:"qcrc",content:"QCRC West Side Group\n6:30 PM\nBrink Brewing\nAll Paces Welcome\n4-5-6 miles"},
+  {day:"2025-07-29",title:"QCRC Midweek Run",display:"QCRC: 4-5-6 mi (Wed)",cat:"qcrc",content:"QCRC West Side Group\n6:30 PM\nQCR White Oak\nAll Paces Welcome\n4-5-6 miles"},
+  {day:"2025-08-05",title:"QCRC Midweek Run",display:"QCRC: 4-5-6 mi (Wed)",cat:"qcrc",content:"QCRC West Side Group\n6:30 PM\nWest Side Brewing\nAll Paces Welcome\n4-5-6 miles"},
+  // QCRC February 2026 - Saturday long runs
+  {day:"2025-07-19",title:"QCRC Long Run",display:"QCRC 11-12 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nNewport Levee\n7:30 AM\n\nNorth Group: Peace, Love, Doughnuts, Coffee\n7:30 AM\n\n11-12 Miles"},
+  {day:"2025-07-26",title:"QCRC Long Run",display:"QCRC 13 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nHyde Park Methodist Church\n7:30 AM\n\nNorth Group: Cin-Day Walmart\n7:30 AM\n\n13 Miles"},
+  {day:"2025-08-02",title:"QCRC Long Run",display:"QCRC 10 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nCINTAS CENTER/XU\n7:00 AM\n\nNorth Group: MidPointe Library\n7:30 AM\n\n10 Miles"},
+  {day:"2025-08-09",title:"QCRC Long Run",display:"QCRC 15 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nDT YMCA\n7:00 AM\n\nNorth Group: TBD\n7:30 AM\n\n15 Miles"},
+  // QCRC March 2026 - Saturday long runs
+  {day:"2025-08-16",title:"QCRC Long Run",display:"QCRC 16 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nHyde Park Methodist Church\n7:00 PM\n\nNorth Group: Cottell Park\n7:00 AM\n\n16 Miles"},
+  {day:"2025-08-23",title:"QCRC Long Run",display:"QCRC 17 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nNewport Levee\n7:00 PM\n\nNorth Group: CinDay Walmart\n7:00 AM\n\n17 Miles"},
+  {day:"2025-08-30",title:"QCRC Long Run",display:"QCRC 14 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nDT YMCA\n7:00 PM\nWater Wars - Ron's Group\n\nNorth Group: Summit Park\n7:00 AM\n\n14 Miles"},
+  {day:"2025-09-06",title:"QCRC Long Run",display:"QCRC 18 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nCintas Center/XU\n7:00 AM\nWater Wars\n\nNorth Group: Voice of America Metropark\n7:00 AM\n\n18 Miles"},
+  // QCRC March 2026 - Wednesday midweek runs
+  {day:"2025-08-19",title:"QCRC Midweek Run",display:"QCRC: 3-5 mi (Wed)",cat:"qcrc",content:"QCRC West Side Group\nBrink Brewing\n6:30 PM\n3-5 miles"},
+  {day:"2025-08-26",title:"QCRC Midweek Run",display:"QCRC: 4-5 mi (Wed)",cat:"qcrc",content:"QCRC West Side Group\nQCR White Oak\n6:30 PM\n4-5 miles"},
+  {day:"2025-09-02",title:"QCRC Midweek Run",display:"QCRC: 4-5 mi (Wed)",cat:"qcrc",content:"QCRC West Side Group\nWest Side Brewing\n6:30 PM\n4-5 miles"},
+  // QCRC April 2026 - Saturday long runs
+  {day:"2025-09-13",title:"QCRC Long Run",display:"QCRC 19-20 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nEden Park\n7:00 AM\nWater Wars: Betty\n\nNorth Group: Fitton Center\n7:00 AM\n\n19-20 Miles"},
+  {day:"2025-09-20",title:"QCRC Long Run",display:"QCRC 12 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nCintas\n7:00 AM\n\nNorth Group: Midpointe\n7:00 AM\n\n12 Miles"},
+  {day:"2025-09-27",title:"QCRC Long Run",display:"QCRC 20+ mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nNewport\n7:00 AM\nWater Wars: Emily/Bob\n\nNorth Group: Fort Liberty Playland\n7:00 AM\n\n20+ Miles"},
+  {day:"2025-10-04",title:"QCRC Long Run",display:"QCRC 5-8 mi",cat:"qcrc",content:"QCRC Marathon Group Long Run\nSt. C's\n7:00 AM\n\nNorth Group: Walmart\n7:00 AM\n\n5-8 Miles"},
+  // QCRC April 2026 - Monday tempo runs
+  {day:"2025-09-15",title:"QCRC Tempo Run",display:"QCRC: 9 Mi Tempo (Mon)",cat:"qcrc",content:"QCRC Monday Tempo Run\n9 Mile Tempo\n\nInjury Clinic\nQCR White Oak\n5:30-7 PM"},
+  {day:"2025-09-22",title:"QCRC Tempo Run",display:"QCRC: 10 Mi Tempo (Mon)",cat:"qcrc",content:"QCRC Monday Tempo Run\n10 Mile Tempo\n\nInjury Clinic\nQCR White Oak\n5:30-7 PM"},
+  {day:"2025-09-29",title:"QCRC Tempo Run",display:"QCRC: 10 Mi Tempo (Mon)",cat:"qcrc",content:"QCRC Monday Tempo Run\n10 Mile Tempo Run\n\nInjury Clinic\nQCR White Oak\n5:30-7 PM"},
+];
+
+// Compute day offsets from original start
+const workoutsWithOffset = RAW_WORKOUTS.map(w => {
+  const [y, m, d] = w.day.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const offset = Math.round((date - ORIGINAL_START) / (1000 * 60 * 60 * 24));
+  return { ...w, offset };
+});
+
+// Find min/max offsets
+const minOffset = Math.min(...workoutsWithOffset.map(w => w.offset));
+const maxOffset = Math.max(...workoutsWithOffset.map(w => w.offset));
+
+function addDays(date, days) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+function formatDate(d) {
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  return `${days[d.getDay()]}, ${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
+function dateKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+function getCatClass(cat) {
+  const map = { run:'cat-run', longrun:'cat-longrun', rest:'cat-rest', cross:'cat-cross', other:'cat-other', race:'cat-race', fartlek:'cat-fartlek', qcrc:'cat-qcrc' };
+  return map[cat] || 'cat-run';
+}
+
+function renderCalendar() {
+  const startInput = document.getElementById('startDate').value;
+  const [sy, sm, sd] = startInput.split('-').map(Number);
+  const newStart = new Date(sy, sm - 1, sd);
+
+  // Build lookup: dateKey -> [workouts]
+  buildLookup();
+  const lookup = currentLookup;
+
+  // Find the range of dates to display
+  const firstDate = addDays(newStart, minOffset);
+  const lastDate = addDays(newStart, maxOffset);
+
+  // Start from the Sunday of the first week
+  const calStart = new Date(firstDate);
+  calStart.setDate(calStart.getDate() - calStart.getDay());
+
+  // End on the Saturday of the last week
+  const calEnd = new Date(lastDate);
+  calEnd.setDate(calEnd.getDate() + (6 - calEnd.getDay()));
+
+  const totalDays = Math.round((calEnd - calStart) / (1000*60*60*24)) + 1;
+  const totalWeeks = Math.ceil(totalDays / 7);
+
+  const today = new Date();
+  const todayKey = dateKey(today);
+
+  // Update info text
+  const raceDate = addDays(newStart, workoutsWithOffset.find(w => w.cat === 'race')?.offset || 0);
+  document.getElementById('infoText').textContent = `Plan: ${formatDate(newStart)} — ${formatDate(addDays(newStart, maxOffset))} | Race: ${formatDate(raceDate)}`;
+
+  let html = '';
+  // Day headers
+  html += '<div class="day-headers"><div></div>';
+  ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(d => {
+    html += `<div class="day-header">${d}</div>`;
+  });
+  html += '</div>';
+
+  let currentMonth = -1;
+
+  for (let week = 0; week < totalWeeks; week++) {
+    const weekStart = addDays(calStart, week * 7);
+
+    // Check if we need a month separator
+    const midWeek = addDays(weekStart, 3);
+    if (midWeek.getMonth() !== currentMonth) {
+      currentMonth = midWeek.getMonth();
+      const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+      html += `<div class="month-separator">${monthNames[currentMonth]} ${midWeek.getFullYear()}</div>`;
+    }
+
+    html += '<div class="week-row">';
+    html += `<div class="week-label">Wk ${week + 1}</div>`;
+
+    for (let d = 0; d < 7; d++) {
+      const cellDate = addDays(weekStart, d);
+      const key = dateKey(cellDate);
+      const isToday = key === todayKey;
+      const workouts = lookup[key] || [];
+      const hasWorkouts = workouts.length > 0;
+
+      html += `<div class="day-cell${!hasWorkouts ? ' empty' : ''}${isToday ? ' today' : ''}">`;
+      html += `<div class="day-num">${cellDate.getDate()}</div>`;
+
+      workouts.forEach((w, i) => {
+        const catClass = getCatClass(w.cat);
+        html += `<div class="workout ${catClass}" data-key="${key}" data-idx="${i}">${w.display}</div>`;
+      });
+
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+
+  document.getElementById('calendar').innerHTML = html;
+}
+
+// Build current lookup for tooltip use
+let currentLookup = {};
+function buildLookup() {
+  const startInput = document.getElementById('startDate').value;
+  const [sy, sm, sd] = startInput.split('-').map(Number);
+  const newStart = new Date(sy, sm - 1, sd);
+  currentLookup = {};
+  workoutsWithOffset.forEach(w => {
+    const actualDate = addDays(newStart, w.offset);
+    const k = dateKey(actualDate);
+    if (!currentLookup[k]) currentLookup[k] = [];
+    currentLookup[k].push({ ...w, actualDate });
+  });
+}
+
+// Event delegation for workout clicks
+document.getElementById('calendar').addEventListener('click', function(event) {
+  const el = event.target.closest('.workout');
+  if (!el) return;
+  const key = el.dataset.key;
+  const idx = parseInt(el.dataset.idx, 10);
+  showTooltip(event, key, idx);
+});
+
+function showTooltip(event, dk, idx) {
+  event.stopPropagation();
+  const w = currentLookup[dk]?.[idx];
+  if (!w) return;
+
+  const catColors = { run:'#8c8c8c', longrun:'#0511f1', rest:'#95d7e5', cross:'#db2e38', other:'#7f3db3', race:'#e6a800', fartlek:'#8c8c8c', qcrc:'#2e8b57' };
+  const header = document.getElementById('tooltipHeader');
+  header.textContent = w.title;
+  header.style.background = catColors[w.cat] || '#8c8c8c';
+  header.style.color = w.cat === 'rest' ? '#333' : 'white';
+
+  document.getElementById('tooltipBody').innerHTML = w.content.replace(/\n/g, '<br>');
+  document.getElementById('tooltipDate').textContent = formatDate(w.actualDate);
+
+  const tooltip = document.getElementById('tooltip');
+  const overlay = document.getElementById('tooltipOverlay');
+  tooltip.classList.add('active');
+  overlay.classList.add('active');
+
+  // Position tooltip near click
+  const rect = event.target.getBoundingClientRect();
+  let top = rect.bottom + 8;
+  let left = rect.left;
+
+  if (top + 400 > window.innerHeight) top = rect.top - 400;
+  if (top < 10) top = 10;
+  if (left + 420 > window.innerWidth) left = window.innerWidth - 430;
+  if (left < 10) left = 10;
+
+  tooltip.style.top = top + 'px';
+  tooltip.style.left = left + 'px';
+}
+
+function hideTooltip() {
+  document.getElementById('tooltip').classList.remove('active');
+  document.getElementById('tooltipOverlay').classList.remove('active');
+}
+
+document.getElementById('tooltipOverlay').addEventListener('click', hideTooltip);
+document.getElementById('startDate').addEventListener('change', renderCalendar);
+
+// Initial render
+renderCalendar();
+</script>
+</body>
+</html>
